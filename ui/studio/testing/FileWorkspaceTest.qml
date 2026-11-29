@@ -86,6 +86,74 @@ ApplicationWindow {
             compare(editor.files.activeTab.path, "/shared_stuff/renamed.py");
             compare(editor.files.buffers[editor.files.source("client", "/shared_stuff/renamed.py")].text, "print('system')");
         }
+        function test_tree_rows_expose_branch_guides() {
+            editor.files.create("client", "tools", true);
+            editor.files.create("client", "tools/capture.sh", false);
+            editor.files.create("client", "tools/collect.py", false);
+            editor.files.create("client", "answers.txt", false);
+            const tree = findChild(resources, "seedFileTree");
+            const root = tree.rows.find(row => row.key === "client:");
+            const home = tree.rows.find(row => row.key === "client:Home");
+            const tools = tree.rows.find(row => row.key === "client:tools");
+            const capture = tree.rows.find(row => row.key === "client:tools/capture.sh");
+            verify(Array.isArray(root.guides));
+            compare(root.guides.length, root.depth);
+            verify(Array.isArray(tools.guides));
+            compare(tools.guides.length, tools.depth);
+            verify(tools.guides[0]);
+            verify(Array.isArray(capture.guides));
+            compare(capture.guides.length, capture.depth);
+            verify(capture.guides[0]);
+            verify(capture.guides[1]);
+            verify(!capture.isLast);
+            verify(!home.isLast);
+            const collect = tree.rows.find(row => row.key === "client:tools/collect.py");
+            const answers = tree.rows.find(row => row.key === "client:answers.txt");
+            const system = tree.rows.find(row => row.key === "client:System");
+            verify(collect.isLast);
+            verify(answers.isLast);
+            verify(system.isLast);
+            compare(JSON.stringify(collect.guides), "[true,true,false]");
+            compare(JSON.stringify(system.guides), "[false]");
+            verify(root.hasChildren);
+            verify(!system.hasChildren);
+            tree.toggle(tools);
+            verify(!tree.rows.some(row => row.key === capture.key));
+            verify(!tree.rows.find(row => row.key === tools.key).hasChildren);
+            tree.toggle(tree.rows.find(row => row.key === tools.key));
+            compare(JSON.stringify(tree.rows.find(row => row.key === collect.key).guides), "[true,true,false]");
+            tree.choose(system);
+            tree.begin("file");
+            const fresh = tree.rows.find(row => row.fresh);
+            verify(fresh.isLast);
+            compare(JSON.stringify(fresh.guides), "[false,false]");
+        }
+        function test_tree_guide_geometry_and_screenshots_data() {
+            return [{tag: "dark", mode: "dark"}, {tag: "light", mode: "light"}];
+        }
+        function test_tree_guide_geometry_and_screenshots(data) {
+            Studio.Theme.themeMode = data.mode;
+            editor.files.create("client", "tools", true);
+            editor.files.create("client", "tools/capture.sh", false);
+            editor.files.create("client", "tools/collect.py", false);
+            editor.files.create("client", "answers.txt", false);
+            wait(100);
+            const tree = findChild(resources, "seedFileTree");
+            const branch = findChild(tree, "fileTreeBranch-client:tools/collect.py");
+            verify(branch && branch.visible);
+            const lastGuide = findChild(tree, "fileTreeGuide-client:tools/collect.py-2");
+            const throughGuide = findChild(tree, "fileTreeGuide-client:tools/collect.py-1");
+            compare(lastGuide.height, branch.y);
+            compare(throughGuide.height, branch.parent.height);
+            compare(branch.x, lastGuide.x);
+            const stem = findChild(tree, "fileTreeStem-client:tools");
+            verify(stem.visible);
+            compare(stem.x, branch.x);
+            verify(!findChild(tree, "fileTreeStem-client:System").visible);
+            verify(!findChild(tree, "fileTreeBranch-server:").visible);
+            if (checks.screenshotFolder)
+                grabImage(tree).save(checks.screenshotFolder + "/tree-guides-" + data.tag + ".png");
+        }
         function test_setup_capability_unavailable_preserves_data() {
             editor.files.create("client", "/etc/demo.conf", false);
             const definition = editor.definition;

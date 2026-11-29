@@ -123,6 +123,21 @@ Pane {
             if (!collapsed[branch.key]) children(branch.path, 2);
             });
         });
+        const nextAtDepth = [];
+        for (let index = result.length - 1; index >= 0; index--) {
+            const row = result[index];
+            nextAtDepth.length = row.depth + 1;
+            row.isLast = !nextAtDepth[row.depth];
+            nextAtDepth[row.depth] = row;
+            row.hasChildren = index + 1 < result.length && result[index + 1].depth > row.depth;
+        }
+        const ancestors = [];
+        result.forEach(row => {
+            row.guides = row.depth === 0 ? []
+                : ancestors.slice(1, row.depth).map(ancestor => !ancestor.isLast).concat(!row.isLast);
+            ancestors.length = row.depth;
+            ancestors.push(row);
+        });
         return result;
     }
     contentItem: ColumnLayout {
@@ -186,6 +201,9 @@ Pane {
             width: listing.width
             height: 48
             readonly property bool selected: tree.selectedKey === modelData.key
+            readonly property int visualDepth: Math.min(modelData.depth, 6)
+            readonly property real indent: 20
+            readonly property color guideColor: Qt.alpha(Studio.Theme.textOnSurfaceVariant, 0.32)
             function focusName() {
                 if (!editing || nameInput.activeFocus) return;
                 nameInput.forceActiveFocus();
@@ -193,14 +211,47 @@ Pane {
             }
             Rectangle {
                 anchors.fill: parent
+                anchors.leftMargin: Math.max(0, rowItem.visualDepth * rowItem.indent + 6)
                 anchors.topMargin: 2
                 anchors.bottomMargin: 2
-                radius: Studio.Theme.shapeFull
+                radius: Studio.Theme.shapeSmall
                 color: rowItem.selected ? Studio.Theme.secondaryContainer
                     : pointer.containsMouse ? Studio.Theme.surfaceContainerHigh : "transparent"
                 border.width: listing.activeFocus && listing.currentIndex === rowItem.index ? 2 : 0
                 border.color: Studio.Theme.primary
                 Behavior on color { ColorAnimation { duration: Studio.Theme.stateDuration } }
+            }
+            Repeater {
+                model: rowItem.modelData.guides.slice(0, rowItem.visualDepth)
+                Rectangle {
+                    required property int index
+                    required property bool modelData
+                    readonly property bool currentBranch: index === rowItem.modelData.depth - 1
+                    objectName: "fileTreeGuide-" + rowItem.modelData.key + "-" + index
+                    visible: modelData || currentBranch
+                    x: 22 + index * rowItem.indent
+                    width: 1
+                    height: currentBranch && rowItem.modelData.isLast ? rowItem.height / 2 : rowItem.height
+                    color: rowItem.guideColor
+                }
+            }
+            Rectangle {
+                objectName: "fileTreeBranch-" + rowItem.modelData.key
+                visible: rowItem.visualDepth > 0 && rowItem.visualDepth === rowItem.modelData.depth
+                x: 22 + (rowItem.visualDepth - 1) * rowItem.indent
+                y: rowItem.height / 2
+                width: rowItem.indent - 13
+                height: 1
+                color: rowItem.guideColor
+            }
+            Rectangle {
+                objectName: "fileTreeStem-" + rowItem.modelData.key
+                visible: rowItem.modelData.hasChildren && rowItem.visualDepth < 6
+                x: 22 + rowItem.visualDepth * rowItem.indent
+                y: rowItem.height / 2 + 10
+                width: 1
+                height: rowItem.height - y
+                color: rowItem.guideColor
             }
             MouseArea {
                 id: pointer
@@ -218,7 +269,7 @@ Pane {
             }
             RowLayout {
                 anchors.fill: parent
-                anchors.leftMargin: 12 + Math.min(rowItem.modelData.depth, 6) * 12
+                anchors.leftMargin: 12 + rowItem.visualDepth * rowItem.indent
                 anchors.rightMargin: 4
                 spacing: 8
                 Studio.Icon {
