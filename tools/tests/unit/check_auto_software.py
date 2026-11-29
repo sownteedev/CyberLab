@@ -29,6 +29,16 @@ from cyberlabd.server import Server
 
 
 class AutomaticSoftwareChecks(software_checks.SoftwareChecks):
+    def test_unexpected_preparation_failure_keeps_traceback_in_daemon_log(self):
+        identifier = self.publish()
+        with patch.object(self.builder, 'prepare', side_effect=ValueError('fixture unexpected failure')):
+            with self.assertLogs(level='ERROR') as records:
+                session = self.engine.start(identifier, self.uid)
+        self.assertEqual(session.state, SessionState.FAILED)
+        self.assertEqual(session.error, 'Unexpected software preparation failure')
+        self.assertIn('fixture unexpected failure', '\n'.join(records.output))
+        self.assertIn(session.id, '\n'.join(records.output))
+
     def publish(self):
         result = self.authoring.publish(self.draft['id'], self.draft['revision'], self.draft['digest'], self.uid)
         self.assertTrue(result['published'])

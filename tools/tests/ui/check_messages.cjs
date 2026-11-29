@@ -23,6 +23,15 @@ for (const literal of ['Đã lưu bản nháp.', 'assets/Error:notes.md', 'print
     assert.equal(messages.text(literal), literal);
 }
 assert.equal(messages.text(null), '');
+for (const source of [
+    'Software image commit timed out; administrator inspection required',
+    'Software image commit connection failed; administrator inspection required',
+    'A previous software image commit is unresolved; administrator inspection required',
+    'Docker rejected software image commit; inspect daemon logs',
+]) {
+    assert.notEqual(messages.text(source), source);
+    assert.equal(messages.text(messages.text(source)), messages.text(source));
+}
 assert.equal(messages.text('FAIL: Draft input exceeds the byte limit: 9437184 > 8388608'),
     'Không thể nhập tệp: dung lượng 9.00 MiB, giới hạn còn lại 8.00 MiB.');
 for (const source of ['Draft input cannot be a symbolic link', 'Draft input cannot have hardlinks',
@@ -40,6 +49,7 @@ paths = list((root / 'engine/cyberlab/lab').glob('*.py')) + list((root / 'engine
 paths += [root / 'engine/cyberlab/policy/__init__.py', root / 'engine/cyberlab/runtime/docker.py', root / 'engine/cyberlab/runtime/docker_terminal.py', root / 'engine/cyberlab/runtime/software.py', root / 'engine/cyberlab/desktop.py']
 paths += [root / 'engine/cyberlab/service.py', root / 'daemon/cyberlabd/authoring.py']
 paths += [root / 'engine/cyberlab/runtime/image_storage.py']
+paths += [root / 'engine/cyberlab/runtime/software_commit.py']
 messages = set()
 for path in paths:
     for node in ast.walk(ast.parse(path.read_text())):

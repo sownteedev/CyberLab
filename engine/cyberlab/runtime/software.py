@@ -16,6 +16,7 @@ from . import RuntimeFailure
 from .desktop import PACKAGES
 from .checkpoints import CHECKPOINT_LABEL
 from .image_storage import ImageStorage
+from .software_commit import COMMIT_PREFIX, CommitUncertain, commit_image, pending_commits
 
 LABEL = "org.ptit.cyberlab.software"
 MAX_IMAGE_BYTES = 2 * 1024**3
@@ -90,11 +91,15 @@ class SoftwareRuntime:
     def cleanup(self):
         for container in self.client.containers.list(all=True, filters={"label": [LABEL + ".building=" + self.scope]}):
             labels = container.labels or {}
-            if container.name.startswith("cyberlab-software-") and not labels.get("org.ptit.cyberlab.managed"):
+            if (container.name.startswith("cyberlab-software-")
+                    and not container.name.startswith(COMMIT_PREFIX)
+                    and not labels.get("org.ptit.cyberlab.managed")):
                 container.remove(force=True)
 
     def cleanup_images(self, protected):
         """Remove only unused prepared images from this CyberLab scope."""
+        if pending_commits(self.client, self.scope):
+            return set()
         protected = set(protected)
         removed = set()
         images = self.client.images.list(filters={"label": [LABEL + ".scope=" + self.scope]})
@@ -123,6 +128,8 @@ class SoftwareRuntime:
             self.build_lock.release()
 
     def _prepare(self, software, base, cancel, progress):
+        if pending_commits(self.client, self.scope):
+            raise RuntimeFailure('A previous software image commit is unresolved; administrator inspection required')
         validate_software(software, UBUNTU_IMAGE)
         if base != self.base():
             raise RuntimeFailure("Ubuntu base changed; review preparation again")
@@ -142,6 +149,7 @@ class SoftwareRuntime:
                 packages.update(app['packages'])
         container = None
         image = None
+        retain_container = False
         try:
             progress("Installing signed packages in an isolated preparation container", 15)
             container = self.client.containers.create(
@@ -190,8 +198,10 @@ class SoftwareRuntime:
                 versions = package_archive.extractfile(entry).read().decode("utf-8")
             labels = {WORKSTATION_LABEL: WORKSTATION_VERSION, LABEL: RECIPE_VERSION,
                       LABEL + ".scope": self.scope, LABEL + ".spec": fingerprint(software), LABEL + ".building": ""}
-            image = container.commit(repository="cyberlab-software", tag=uuid4().hex,
-                                     conf={"Labels": labels, "User": "2000:2000", "Cmd": ["sleep", "infinity"], "Entrypoint": [], "WorkingDir": "/home/student",
+            if cancel.is_set():
+                raise RuntimeFailure("Preparation cancelled")
+            image = commit_image(self.client, container,
+                                 conf={"Labels": labels, "User": "2000:2000", "Cmd": ["sleep", "infinity"], "Entrypoint": [], "WorkingDir": "/home/student",
                                            "Env": ["PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME=/home/student", "USER=student", "LOGNAME=student"]})
             image.reload()
             if image.attrs.get("Size", MAX_IMAGE_BYTES + 1) > MAX_IMAGE_BYTES:
@@ -200,10 +210,13 @@ class SoftwareRuntime:
                 raise RuntimeFailure("Preparation cancelled")
             return {"image": image.id, "base": base, "spec": fingerprint(software), "recipe": RECIPE_VERSION,
                     "software": specification(software), "size": image.attrs.get("Size", 0), "packages": versions}
+        except CommitUncertain:
+            retain_container = True
+            raise
         except Exception:
             if image is not None:
                 self.client.images.remove(image.id, force=False, noprune=True)
             raise
         finally:
-            if container is not None:
+            if container is not None and not retain_container:
                 container.remove(force=True)

@@ -360,6 +360,13 @@ class SoftwareRuntimeChecks(unittest.TestCase):
         self.image = self.container.commit.return_value
         self.image.id = 'sha256:' + 'b' * 64
         self.image.attrs = {'Size': 2048}
+        commit_factory = patch('docker.APIClient')
+        self.commit_factory = commit_factory.start()
+        self.addCleanup(commit_factory.stop)
+        self.commit_api = self.commit_factory.return_value.__enter__.return_value
+        self.commit_api.commit.return_value = {'Id': self.image.id}
+        base_image = self.client.images.get.return_value
+        self.client.images.get.side_effect = lambda name: self.image if name == self.image.id else base_image
         archive = BytesIO()
         with tarfile.open(fileobj=archive, mode='w') as stream:
             entry = tarfile.TarInfo('packages.txt')
@@ -420,7 +427,7 @@ class SoftwareRuntimeChecks(unittest.TestCase):
         self.assertFalse(options['privileged'])
         self.assertNotIn('volumes', options)
         self.assertEqual(options['cap_drop'], ['ALL'])
-        committed = self.container.commit.call_args.kwargs['conf']
+        committed = self.commit_api.commit.call_args.kwargs['conf']
         self.assertEqual(committed['Labels'][self.label + '.building'], '')
         self.assertIn('HOME=/home/student', committed['Env'])
         self.assertEqual(receipt['packages'], 'firefox\tfixture\n')
@@ -441,7 +448,7 @@ class SoftwareRuntimeChecks(unittest.TestCase):
         self.client.api.containers.return_value = [{'SizeRw': 3 * 1024**3}]
         with self.assertRaisesRegex(RuntimeFailure, 'writable-layer'):
             self.prepare()
-        self.container.commit.assert_not_called()
+        self.commit_api.commit.assert_not_called()
         self.container.remove.assert_called_once()
 
     def test_low_disk_does_not_create_container(self):
@@ -472,7 +479,7 @@ class SoftwareRuntimeChecks(unittest.TestCase):
         cancel.set()
         with self.assertRaisesRegex(RuntimeFailure, 'cancelled'):
             self.prepare(cancel)
-        self.container.commit.assert_not_called()
+        self.commit_api.commit.assert_not_called()
         self.container.remove.assert_called_once()
 
     def test_failed_apt_keeps_existing_image(self):
@@ -494,6 +501,144 @@ class SoftwareRuntimeChecks(unittest.TestCase):
         self.builder.cleanup()
         session.remove.assert_not_called()
         builder.remove.assert_called_once_with(force=True)
+
+    def test_commit_has_private_timeout_without_changing_shared_client(self):
+        self.client.api.timeout = 30
+        with patch('docker.APIClient') as factory:
+            api = factory.return_value.__enter__.return_value
+            api.commit.return_value = {'Id': self.image.id}
+            original = self.client.images.get.return_value
+            self.client.images.get.side_effect = lambda name: self.image if name == self.image.id else original
+            self.prepare()
+        self.assertEqual(factory.call_args.kwargs['timeout'], 600)
+        self.assertEqual(self.client.api.timeout, 30)
+        self.assertEqual(api.commit.call_count, 1)
+        factory.return_value.__exit__.assert_called_once()
+        self.container.remove.assert_called_once_with(force=True)
+
+    def test_ambiguous_commit_preserves_container_and_explains_timeout(self):
+        from requests.exceptions import ReadTimeout
+        from docker.errors import ImageNotFound
+        with patch('docker.APIClient') as factory:
+            factory.return_value.__enter__.return_value.commit.side_effect = ReadTimeout('slow export')
+            original = self.client.images.get.return_value
+            def lookup(name):
+                if name.startswith('cyberlab-software:'):
+                    raise ImageNotFound('not completed')
+                return original
+            self.client.images.get.side_effect = lookup
+            with self.assertRaisesRegex(RuntimeFailure, 'Software image commit timed out'):
+                self.prepare()
+        self.container.remove.assert_not_called()
+        self.client.images.remove.assert_not_called()
+
+    def test_pending_commit_blocks_retry_and_cleanup(self):
+        pending = MagicMock()
+        pending.name = 'cyberlab-software-commit-' + 'a' * 32
+        pending.labels = {self.label + '.building': 'fixture'}
+        self.client.containers.list.return_value = [pending]
+        with self.assertRaisesRegex(RuntimeFailure, 'previous software image commit'):
+            self.prepare()
+        self.client.containers.create.assert_not_called()
+        self.builder.cleanup()
+        pending.remove.assert_not_called()
+        self.assertEqual(self.builder.cleanup_images(set()), set())
+        self.client.images.remove.assert_not_called()
+
+    def test_commit_connection_loss_retains_builder(self):
+        from requests.exceptions import ConnectionError
+        from docker.errors import ImageNotFound
+        self.commit_api.commit.side_effect = ConnectionError('fixture connection lost')
+        original = self.client.images.get.return_value
+        def lookup(name):
+            if name.startswith('cyberlab-software:'):
+                raise ImageNotFound('not completed')
+            return original
+        self.client.images.get.side_effect = lookup
+        with self.assertLogs(level='WARNING'):
+            with self.assertRaisesRegex(RuntimeFailure, 'commit connection failed'):
+                self.prepare()
+        self.container.remove.assert_not_called()
+        self.commit_factory.return_value.__exit__.assert_called_once()
+
+    def test_unreadable_commit_result_retains_builder(self):
+        self.commit_api.commit.return_value = {}
+        with self.assertLogs(level='ERROR'):
+            with self.assertRaisesRegex(RuntimeFailure, 'commit connection failed'):
+                self.prepare()
+        self.container.remove.assert_not_called()
+
+    def test_lost_reply_recovers_exact_completed_image(self):
+        from requests.exceptions import ReadTimeout
+        self.commit_api.commit.side_effect = ReadTimeout('reply lost')
+        base_image = self.client.images.get.return_value
+        self.client.images.get.side_effect = lambda name: self.image if name.startswith('cyberlab-software:') else base_image
+        receipt = self.prepare()
+        self.assertEqual(receipt['image'], self.image.id)
+        self.assertEqual(self.commit_api.commit.call_count, 1)
+        self.container.remove.assert_called_once_with(force=True)
+
+    def test_docker_rejection_logs_cause_without_retaining_builder(self):
+        from docker.errors import APIError
+        self.commit_api.commit.side_effect = APIError('fixture commit failure')
+        with self.assertLogs(level='ERROR') as records:
+            with self.assertRaisesRegex(RuntimeFailure, 'Docker rejected software image commit'):
+                self.prepare()
+        self.assertIn('fixture commit failure', '\n'.join(records.output))
+        self.container.remove.assert_called_once_with(force=True)
+        self.client.images.remove.assert_not_called()
+
+    def test_cancellation_during_commit_removes_only_returned_image(self):
+        cancel = Event()
+        def finish_commit(*args, **kwargs):
+            cancel.set()
+            return {'Id': self.image.id}
+        self.commit_api.commit.side_effect = finish_commit
+        with self.assertRaisesRegex(RuntimeFailure, 'Preparation cancelled'):
+            self.prepare(cancel)
+        self.client.images.remove.assert_called_once_with(self.image.id, force=False, noprune=True)
+        self.container.remove.assert_called_once_with(force=True)
+
+    def test_real_sdk_commit_can_outlast_shared_request_timeout(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        from threading import Thread
+        from docker.api.client import APIClient
+        received = []
+        image_id = self.image.id
+        class Handler(BaseHTTPRequestHandler):
+            def do_POST(self):
+                received.append((self.path, json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
+                sleep(.2)
+                payload = json.dumps({'Id': image_id}).encode()
+                self.send_response(201)
+                self.send_header('Content-Type', 'application/json')
+                self.send_header('Content-Length', str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+            def log_message(self, *args):
+                pass
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        self.client.api.timeout = .05
+        self.client.api._version = '1.52'
+        self.container.id = 'fixture-container'
+        def local_api(**kwargs):
+            return APIClient(base_url='http://127.0.0.1:' + str(server.server_port),
+                             version=kwargs['version'], timeout=kwargs['timeout'])
+        try:
+            with patch('docker.APIClient', side_effect=local_api):
+                receipt = self.prepare()
+        finally:
+            server.shutdown()
+            server.server_close()
+            worker.join(timeout=3)
+        self.assertEqual(receipt['image'], image_id)
+        self.assertEqual(self.client.api.timeout, .05)
+        self.assertEqual(len(received), 1)
+        self.assertTrue(received[0][0].startswith('/v1.52/commit?'))
+        self.assertEqual(received[0][1]['User'], '2000:2000')
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

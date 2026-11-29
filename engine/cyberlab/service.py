@@ -508,6 +508,7 @@ class Engine:
                 lab = software.prepare_lab(session.lab, session.owner_uid, cancel, skip_nodes=system_images or ())
                 session = replace(session, lab=lab)
         except Exception as error:
+            logging.exception('Software preparation failed: session=%s lab=%s', session.id, session.lab.metadata.id)
             problem = str(error) if isinstance(error, RuntimeFailure) else "Unexpected software preparation failure"
         with self._lock:
             current = self._sessions[session.id]

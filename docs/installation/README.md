@@ -243,5 +243,32 @@ Công cụ từ chối đích có sẵn, kiểm tra hash sau sao chép, áp quy�
 cấu hình và kiểm chứng daemon; có rollback cấu hình nếu kích hoạt lỗi.
 **Không xóa kho home cũ.** Chỉ dọn bản cũ sau nghiệm thu và quyết định riêng.
 
+### Lỗi lưu image phần mềm khi bắt đầu bài
+
+Sau khi cài các package của bài, CyberLab lưu môi trường thành Docker image.
+Bước commit dùng kết nối riêng với timeout 600 giây; các thao tác Docker thông
+thường vẫn giữ timeout 30 giây. Khi mất phản hồi, daemon kiểm tra đúng tag của
+lần commit đó một lần, không gửi lại yêu cầu commit.
+
+Nếu chưa xác định được kết quả, CyberLab giữ container tạm có tên
+`cyberlab-software-commit-<tag>`, chặn build phần mềm mới và tạm ngừng dọn image
+trong cùng scope. Khởi động lại daemon cũng không tự xóa container này.
+Quản trị viên cần đọc log để xác định container/tag và kiểm tra tác vụ Docker
+đã kết thúc trước khi quyết định giữ image hoặc dọn tài nguyên tạm. Không dùng
+`docker system prune`, không xóa container thực hành hay sửa kho bài để xử lý.
+
+Các lệnh đọc trạng thái và log:
+
+```bash
+cyberlab sessions
+sudo journalctl -u cyberlabd.service -b --no-pager
+sudo journalctl -u docker.service -b --no-pager
+```
+
+Log daemon ghi lỗi gốc và định danh phiên/image; giao diện hiển thị thông báo
+tiếng Việt riêng cho timeout, mất phản hồi và Docker từ chối commit. Việc hủy
+trong lúc commit được xử lý sau khi lời gọi trả về hoặc hết timeout; UI không
+được coi đó là xác nhận Docker đã dừng ngay lập tức.
+
 **Đọc tiếp:** [Đối chiếu cài mới với máy phát triển](verification.md) · [Nền tảng đã thử](platforms.md) ·
 [Bằng chứng kiểm thử](../archive/README.md) · [Phát triển](../development/README.md).
