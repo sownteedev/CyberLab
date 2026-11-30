@@ -86,16 +86,13 @@ def verify_display(display, login, uid):
             raise ValueError('Xwayland socket changed')
         return {'socket': str(endpoint), 'inode': info.st_ino, 'device': info.st_dev,
                 'leader': properties.get('Leader', ''), **identity}
-    if peer_uid not in (0, uid) or Path(f'/proc/{process}/exe').resolve().name not in ('Xorg', 'Xorg.bin'):
-        raise ValueError('Display is not a verified local Xorg server')
-    advertised = properties.get('Display')
-    if advertised:
-        if x11.display_number(advertised) != number:
-            raise ValueError('Display does not match the login session')
-    elif not properties.get('Scope') or properties['Scope'] not in Path(f'/proc/{process}/cgroup').read_text().split('/')[-1].strip():
-        raise ValueError('Xorg does not belong to this login session')
+    from .xorg import verified_server
+    identity = verified_server(process, peer_uid, info.st_uid, display, properties, uid)
+    current = endpoint.lstat()
+    if (current.st_dev, current.st_ino, current.st_uid) != (info.st_dev, info.st_ino, info.st_uid):
+        raise ValueError('Xorg socket changed')
     return {'socket': str(endpoint), 'inode': info.st_ino, 'device': info.st_dev,
-            'process': process, 'leader': properties.get('Leader', '')}
+            'leader': properties.get('Leader', ''), **identity}
 
 
 def checked_display(display, login, uid):

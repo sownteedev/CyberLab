@@ -25,6 +25,20 @@ và cơ chế X11 SECURITY trước khi cấp quyền. Không chấp nhận mộ
 chỉ vì nó có tên `Xwayland`; không sao chép credential đăng nhập desktop để
 chia sẻ chung cho các node.
 
+Với Xorg do SDDM hoặc display manager khởi chạy bằng root, tài khoản desktop
+có thể không đọc được `/proc/<pid>/exe`. Trong trường hợp này CyberLab chỉ
+chấp nhận cách xác minh thay thế khi socket và peer đều thuộc root, display
+khớp chính xác phiên X11 cục bộ được logind xác nhận, và đường dẫn chương trình
+trong command line của tiến trình root thuộc danh sách Xorg hệ thống được phép.
+File chương trình phải thuộc root và không cho group/other ghi. PID/thời điểm
+khởi tạo và inode socket được kiểm tra lại để phát hiện thay đổi giữa chừng.
+Daemon dùng cùng kiểm tra qua helper hạ quyền; không cần thêm capability,
+đổi quyền `/proc`, tắt Yama hay chạy `xhost +`.
+
+Cách xử lý này áp dụng cho Xorg, không bỏ yêu cầu X11 SECURITY. Bản Xwayland
+không cung cấp extension đó vẫn dùng Xpra. Chọn DE khác nhưng giữ nguyên
+Wayland/Xwayland không tự bổ sung extension bị thiếu.
+
 Đường XWayland có listener riêng mode `0600` cho mỗi node trong vùng lease
 của daemon. Worker mở endpoint đã xác minh với quyền tài khoản desktop,
 kiểm tra UID guest và cookie riêng trước khi chuyển dữ liệu. Có giới hạn kết

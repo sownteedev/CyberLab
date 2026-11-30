@@ -363,6 +363,101 @@ class WaylandIdentityChecks(unittest.TestCase):
                 host_display.verify_display(':42', 'fixture', 1000)
             verify.assert_not_called()
 
+class RootXorgChecks(unittest.TestCase):
+    def setUp(self):
+        self.properties = {'Type': 'x11', 'Display': ':42', 'Leader': '100', 'Scope': 'session-fixture.scope'}
+        self.directory = SimpleNamespace(st_mode=stat.S_IFDIR | 0o1777, st_uid=0)
+        self.endpoint = SimpleNamespace(st_mode=stat.S_IFSOCK | 0o777, st_uid=0, st_dev=1, st_ino=2)
+        self.state = {'parent': 1, 'start_time': '123'}
+        patches = {
+            'login': patch.object(host_display, 'login_session', return_value=self.properties),
+            'lstat': patch.object(Path, 'lstat', side_effect=[self.directory, self.endpoint, self.endpoint]),
+            'socket': patch.object(host_display.socket, 'socket'),
+            'resolve': patch.object(Path, 'resolve', side_effect=PermissionError('root proc exe')),
+            'read': patch.object(Path, 'read_bytes', return_value=b'/usr/lib/xorg/Xorg\0-nolisten\0tcp\0'),
+            'stat': patch.object(Path, 'stat', return_value=SimpleNamespace(st_mode=stat.S_IFREG | 0o755, st_uid=0)),
+            'state': patch.object(xwayland, 'process_state', return_value=self.state),
+        }
+        for name, pending in patches.items():
+            setattr(self, name, pending.start())
+            self.addCleanup(pending.stop)
+        self.peer = self.socket.return_value.__enter__.return_value
+        self.peer.getsockopt.return_value = struct.pack('3i', 20, 0, 0)
+
+    def verify(self):
+        return host_display.verify_display(':42', 'fixture', 1000)
+
+    def test_root_xorg_with_logind_display_survives_proc_exe_denial(self):
+        identity = self.verify()
+        self.assertEqual(identity['server'], 'Xorg')
+        self.assertEqual(identity['start_time'], '123')
+        self.assertEqual(identity['process'], 20)
+
+    def test_readable_user_xorg_still_uses_executable_identity(self):
+        self.peer.getsockopt.return_value = struct.pack('3i', 20, 1000, 1000)
+        self.endpoint.st_uid = 1000
+        self.resolve.side_effect = None
+        self.resolve.return_value = Path('/usr/lib/xorg/Xorg')
+        self.assertEqual(self.verify()['server'], 'Xorg')
+        self.read.assert_not_called()
+
+    def test_vanished_process_does_not_fall_back_to_command_line(self):
+        self.resolve.side_effect = FileNotFoundError('exited')
+        with self.assertRaises(FileNotFoundError):
+            self.verify()
+        self.read.assert_not_called()
+
+    def test_root_fallback_requires_readable_command_line(self):
+        self.read.side_effect = PermissionError('hidden cmdline')
+        with self.assertRaises(PermissionError):
+            self.verify()
+
+    def test_denied_exe_requires_exact_logind_display(self):
+        for display in ('', ':43'):
+            with self.subTest(display=display):
+                self.properties['Display'] = display
+                self.lstat.side_effect = [self.directory, self.endpoint, self.endpoint]
+                with self.assertRaises(ValueError):
+                    self.verify()
+
+    def test_unprivileged_peer_cannot_use_root_fallback(self):
+        self.peer.getsockopt.return_value = struct.pack('3i', 20, 1000, 1000)
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_root_fallback_rejects_untrusted_executable(self):
+        for command in (b'/tmp/Xorg\0', b'Xorg\0', b'/usr/bin/python3\0'):
+            with self.subTest(command=command):
+                self.read.return_value = command
+                self.lstat.side_effect = [self.directory, self.endpoint, self.endpoint]
+                with self.assertRaises(ValueError):
+                    self.verify()
+
+    def test_root_fallback_rejects_user_owned_socket(self):
+        self.endpoint.st_uid = 1000
+        with self.assertRaises(ValueError):
+            self.verify()
+
+    def test_root_fallback_rejects_writable_or_user_owned_binary(self):
+        for owner, mode in ((1000, 0o755), (0, 0o777)):
+            with self.subTest(owner=owner, mode=mode):
+                self.stat.return_value = SimpleNamespace(st_mode=stat.S_IFREG | mode, st_uid=owner)
+                self.lstat.side_effect = [self.directory, self.endpoint, self.endpoint]
+                with self.assertRaises(ValueError):
+                    self.verify()
+
+    def test_root_fallback_rejects_reused_pid(self):
+        self.state.side_effect = [{'parent': 1, 'start_time': '123'}, {'parent': 1, 'start_time': '456'}]
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            self.verify()
+
+    def test_xorg_rejects_replaced_socket(self):
+        changed = SimpleNamespace(st_mode=stat.S_IFSOCK | 0o777, st_uid=0, st_dev=1, st_ino=3)
+        self.lstat.side_effect = [self.directory, self.endpoint, changed]
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            self.verify()
+
+
 class RelayChecks(unittest.IsolatedAsyncioTestCase):
     async def test_native_never_launches_xpra(self):
         request = AsyncMock(return_value=json.dumps({'backend': 'native-x11', 'ready': True}))
