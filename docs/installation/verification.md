@@ -52,6 +52,24 @@ Chúng không thay thế nghiệm thu cập nhật có xác thực quản trị 
 
 ## Giới hạn nghiệm thu
 
+### Chuẩn bị cache phần mềm trong installer (30/11/2026)
+
+- 187 kiểm thử cách ly đạt trong các nhóm `check_package_search` (41),
+  `check_install_parity` (32), `check_installer_distros` (52),
+  `check_xpra_installer` (19), `check_system_update` (19),
+  `check_private_runtime` (19), `check_tool_layout` (5).
+- Bao phủ cache mới/cũ, thử lại có giới hạn, lỗi ghi tệp, khóa tải đồng thời,
+  từ chối root/symlink, nguồn Mozilla tạm lỗi và cấu hình subprocess hạ quyền
+  về UID/GID của tài khoản desktop. Lỗi hoặc timeout chỉ cảnh báo, không làm
+  thất bại bước cài runtime đã xác minh.
+- Wheel build thành công. Entry point `--prefetch` được chạy với Python `-I`
+  từ wheel trong venv tạm, dùng danh mục fixture và dependency đã có trên máy;
+  subprocess của installer đọc lại được cache riêng `0700`/`0600`. Không tải
+  danh mục thật, không thay runtime hay cache của tài khoản đang sử dụng.
+- Chưa nghiệm thu cài mới qua sudo trên VM sạch với mạng thật. Cần kiểm tra
+  lần mở đầu Studio có kết quả tìm kiếm, quyền sở hữu cache đúng tài khoản
+  `--user`, và trường hợp mất mạng vẫn hoàn tất cài đặt kèm cảnh báo.
+
 ### Luồng Xpra bổ sung (30/11/2026)
 
 - 215 kiểm thử cách ly đạt trong các nhóm `check_xpra_installer` (19),

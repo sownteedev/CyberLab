@@ -40,6 +40,29 @@ không thêm PPA rỗng. Xem [phạm vi và bằng chứng](platforms.md).
 Lệnh lấy bản đã có trên `master`, **không lấy thay đổi local chưa push**. Kết quả
 thử từ checkout không thay thế phép thử chính lệnh curl trên máy sạch.
 
+### Danh sách phần mềm cho lần mở đầu
+
+Sau khi xác minh bản cài mới, installer tải trước danh mục tên và mô tả gói
+Ubuntu để Studio có thể tìm phần mềm ngay khi mở. Đây chỉ là metadata; không
+tải hoặc cài sẵn toàn bộ Wireshark, Firefox hay các ứng dụng trong danh mục.
+
+Bước này chạy bằng tài khoản desktop đã chọn (người gọi `sudo` hoặc `--user`),
+không tải dữ liệu bằng root. Cache được lưu riêng tại
+`~/.cache/cyberlab/package-search/` của tài khoản đó, thư mục `0700`, tệp `0600`.
+Installer dùng vị trí cache mặc định này; nếu phiên desktop tự đặt
+`XDG_CACHE_HOME` sang nơi khác, Studio dùng vị trí riêng đó và có thể cần tải lại.
+Tài khoản Unix khác trên cùng máy cũng có cache riêng, không tự được cấp cache
+của người cài.
+
+- Cache hợp lệ đã có được giữ nguyên, kể cả khi cần làm mới. Studio tiếp tục
+  tìm trong cache cũ trong lúc tải bản mới ở nền theo thời hạn cache 6 giờ.
+- Khi chưa có cache, installer thử tải tối đa hai lần; toàn bộ tiến trình bị
+  giới hạn 420 giây. Thời gian này là giới hạn, không phải thời gian chờ cố định.
+- Lỗi tải hoặc ghi cache chỉ tạo cảnh báo; bản cài đã xác minh vẫn được giữ.
+  Mở phần **Phần mềm** và chọn **Thử lại** nếu Studio báo tải thất bại.
+- `--plan`, `--check`, `--deps-only`, `--prepare-ubuntu` và cập nhật thông thường
+  không chạy bước này. `cyberlab update` và `install.sh --update` giữ cache cũ.
+
 ### Từ checkout phát triển
 
 ```bash

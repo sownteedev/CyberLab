@@ -242,6 +242,10 @@ else
     systemctl enable --now cyberlabd.service
     "${admin[@]}" verify --stage "$stage" --wheel "$wheel"
     service_started=no
+    printf '%s\n' 'Chuẩn bị danh sách phần mềm cho lần mở Studio đầu tiên (chỉ tải metadata, không cài các gói phần mềm)...'
+    if ! "${admin[@]}" package-cache --stage "$stage"; then
+        printf '%s\n' 'WARNING: chưa chuẩn bị được danh sách phần mềm. Bản cài được giữ nguyên; Studio sẽ thử tải lại khi mở phần Phần mềm.'
+    fi
     printf '%s\n' 'DONE: CyberLab installed with a verified Studio runtime and Ubuntu/BusyBox Lab environments. No sample Labs were added.'
     printf '%s\n' 'CHƯA XÁC MINH: cửa sổ GUI trong node. Xem kết quả kiểm tra Xpra phía trên và chạy cyberlab gui-status trong phiên desktop; Studio mở được chưa đảm bảo GUI của node hoạt động.'
 fi

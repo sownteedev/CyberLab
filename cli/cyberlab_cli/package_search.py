@@ -170,19 +170,58 @@ def update(directory, lock):
             raise ValueError("Unsupported package architecture")
         previous = read_json(directory, "index.json", MAX_CACHE)
         index.mozilla_entries = cached_entries(previous, index.architecture, "mozilla_entries")
+        write_json(directory, "status.json", {"state": "loading", "attempted_at": attempted_at}, 2048)
         index._load()
-        if index.error:
+        if index.error or not index.entries:
             raise ValueError("Ubuntu metadata is unavailable")
         write_json(directory, "index.json", {"version": CACHE_VERSION, "architecture": index.architecture, "loaded_at": time(), "entries": index.entries, "mozilla_entries": index.mozilla_entries, "mozilla_error": index.mozilla_error}, MAX_CACHE)
         write_json(directory, "status.json", {"state": "ready", "attempted_at": attempted_at}, 2048)
+        return True
     except Exception:
         write_json(directory, "status.json", {"state": "error", "attempted_at": attempted_at}, 2048)
+        return False
     finally:
         os.close(lock)
         os.close(directory)
 
 
+def prefetch():
+    directory = cache_directory()
+    lock = None
+    try:
+        index = PackageSearch(auto_load=False)
+        document = read_json(directory, "index.json", MAX_CACHE)
+        if cached_entries(document, index.architecture):
+            print("Package catalogue already cached; preserving the existing index.", flush=True)
+            return True
+        lock = os.open("index.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, 0o600, dir_fd=directory)
+        private_file(lock)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("Package catalogue is being downloaded by another process; leaving it untouched.", flush=True)
+            return False
+        for attempt in range(1, 3):
+            print(f"Downloading package catalogue (attempt {attempt}/2); this may take a few minutes...", flush=True)
+            if update(os.dup(directory), os.dup(lock)):
+                print("Package catalogue cached and ready for Studio.", flush=True)
+                document = read_json(directory, "index.json", MAX_CACHE)
+                if document and document.get("mozilla_error"):
+                    print("WARNING: Mozilla catalogue unavailable; Ubuntu package search is ready.", flush=True)
+                return True
+        return False
+    finally:
+        if lock is not None:
+            os.close(lock)
+        os.close(directory)
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--prefetch"]:
+        try:
+            raise SystemExit(0 if prefetch() else 1)
+        except (OSError, ValueError) as error:
+            print(f"Package catalogue preparation failed: {error}", file=sys.stderr)
+            raise SystemExit(1)
     if len(sys.argv) != 3:
         raise SystemExit("This module is an internal metadata worker")
     update(int(sys.argv[1]), int(sys.argv[2]))

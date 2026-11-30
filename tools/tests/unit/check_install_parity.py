@@ -31,6 +31,60 @@ def reviewed_image():
 
 
 class FreshInstallChecks(unittest.TestCase):
+    def test_package_cache_uses_installed_python_and_desktop_identity(self):
+        account = SimpleNamespace(pw_uid=1234, pw_gid=1235, pw_dir="/home/fixture", pw_name="fixture")
+        with patch.object(admin.os, "geteuid", return_value=0), \
+             patch.object(admin.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
+            self.assertTrue(admin.prepare_package_cache(account))
+        arguments, options = run.call_args
+        self.assertEqual(arguments[0], [str(admin.APP / "venv/bin/python"), "-I", "-u", "-m", "cyberlab_cli.package_search", "--prefetch"])
+        self.assertEqual(options["user"], account.pw_uid)
+        self.assertEqual(options["group"], account.pw_gid)
+        self.assertEqual(options["extra_groups"], [])
+        self.assertEqual(options["env"]["HOME"], account.pw_dir)
+        self.assertEqual(options["env"]["XDG_CACHE_HOME"], "/home/fixture/.cache")
+        self.assertEqual(options["timeout"], 420)
+        self.assertEqual(options["cwd"], "/")
+        self.assertEqual(options["stdin"], subprocess.DEVNULL)
+
+    def test_package_cache_failure_warns_without_failing_install(self):
+        account = SimpleNamespace(pw_uid=1234, pw_gid=1235, pw_dir="/home/fixture", pw_name="fixture")
+        for outcome in (SimpleNamespace(returncode=1), subprocess.TimeoutExpired("fixture", 420), OSError("fixture")):
+            with self.subTest(outcome=outcome), patch.object(admin.os, "geteuid", return_value=0), \
+                 patch.object(admin.subprocess, "run") as run, redirect_stdout(io.StringIO()) as output:
+                if isinstance(outcome, Exception):
+                    run.side_effect = outcome
+                else:
+                    run.return_value = outcome
+                self.assertFalse(admin.prepare_package_cache(account))
+                self.assertIn("WARNING", output.getvalue())
+
+    def test_package_cache_never_runs_for_root_or_another_unprivileged_user(self):
+        for uid, caller in ((0, 0), (1234, 9999)):
+            account = SimpleNamespace(pw_uid=uid, pw_gid=uid, pw_dir="/home/fixture", pw_name="fixture")
+            with patch.object(admin.os, "geteuid", return_value=caller), \
+                 patch.object(admin.subprocess, "run") as run:
+                with self.assertRaises(ValueError):
+                    admin.prepare_package_cache(account)
+                run.assert_not_called()
+
+    def test_package_cache_same_user_execution_does_not_require_setuid(self):
+        account = SimpleNamespace(pw_uid=1234, pw_gid=1235, pw_dir="/home/fixture", pw_name="fixture")
+        with patch.object(admin.os, "geteuid", return_value=1234), \
+             patch.object(admin.subprocess, "run", return_value=SimpleNamespace(returncode=0)) as run:
+            self.assertTrue(admin.prepare_package_cache(account))
+        self.assertNotIn("user", run.call_args.kwargs)
+        self.assertNotIn("group", run.call_args.kwargs)
+        self.assertNotIn("extra_groups", run.call_args.kwargs)
+
+    def test_package_cache_only_runs_after_verified_fresh_install(self):
+        source = (admin.ROOT / "tools/install/system.sh").read_text()
+        fresh = source[source.index('    systemctl start docker.service'):]
+        self.assertIn('"${admin[@]}" package-cache --stage "$stage"', fresh)
+        self.assertLess(fresh.index('"${admin[@]}" verify'), fresh.index('"${admin[@]}" package-cache'))
+        self.assertLess(fresh.index('service_started=no'), fresh.index('"${admin[@]}" package-cache'))
+        self.assertNotIn('"${admin[@]}" package-cache', source[:source.index('    systemctl start docker.service')])
+
     def test_prepare_ubuntu_is_an_explicit_exclusive_installer_operation(self):
         entry = Path(__file__).resolve().parents[3] / "install.sh"
         help_result = subprocess.run(["bash", str(entry), "--help"], capture_output=True, text=True, timeout=10)

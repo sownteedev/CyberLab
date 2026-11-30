@@ -76,6 +76,27 @@ def run(*arguments, account=None, timeout=300, check=True, build_home=None):
     return result
 
 
+def prepare_package_cache(account):
+    caller = os.geteuid()
+    if account.pw_uid == 0 or caller not in (0, account.pw_uid):
+        raise ValueError("Package metadata must run as the selected non-root desktop account")
+    environment = ENVIRONMENT.copy()
+    environment.update(HOME=account.pw_dir, USER=account.pw_name, LOGNAME=account.pw_name,
+                       XDG_CACHE_HOME=str(Path(account.pw_dir) / ".cache"))
+    identity = {"user": account.pw_uid, "group": account.pw_gid, "extra_groups": []} if caller == 0 else {}
+    print(f"Preparing package catalogue for {account.pw_name}; no application packages will be installed.", flush=True)
+    try:
+        result = subprocess.run(
+            [str(APP / "venv/bin/python"), "-I", "-u", "-m", "cyberlab_cli.package_search", "--prefetch"],
+            cwd="/", env=environment, stdin=subprocess.DEVNULL, timeout=420, check=False, **identity)
+        if result.returncode == 0:
+            return True
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(f"WARNING: package catalogue preparation stopped: {error}", flush=True)
+    print("WARNING: CyberLab remains installed, but package search is not preloaded. "
+          "Open Software in Studio and retry when the connection is available.", flush=True)
+    return False
+
 def account_for(name):
     name = name or os.environ.get("SUDO_USER") or pwd.getpwuid(os.getuid()).pw_name
     account = pwd.getpwnam(name)
@@ -592,7 +613,7 @@ def main():
     signal.signal(signal.SIGTERM, interrupted)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--user", required=True)
-    parser.add_argument("operation", choices=("account", "check", "native-version", "dnf-plan", "stage", "prepare", "prepare-ubuntu", "verify", "update"))
+    parser.add_argument("operation", choices=("account", "check", "native-version", "dnf-plan", "stage", "prepare", "prepare-ubuntu", "package-cache", "verify", "update"))
     parser.add_argument("--backend-only", action="store_true")
     parser.add_argument("--allow-stopped-docker", action="store_true")
     parser.add_argument("--require-gui", action="store_true")
@@ -630,6 +651,8 @@ def main():
     os.umask(0o022)
     if arguments.operation == "prepare-ubuntu":
         tool("prepare_ubuntu_workstation", directory="admin").prepare_existing(account.pw_uid, stage, arguments.lock_fd)
+    elif arguments.operation == "package-cache":
+        prepare_package_cache(account)
     elif arguments.operation == "stage":
         build_wheels(account, stage)
         stage_configuration(account, stage)

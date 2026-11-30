@@ -259,6 +259,106 @@ class UserCacheChecks(unittest.TestCase):
         self.assertEqual(result["state"], "ready")
         self.assertEqual(result["packages"][0]["id"], "mousepad")
 
+    def test_installer_prefetch_publishes_cache_without_background_worker(self):
+        import os
+        def success(index):
+            index.entries = self.entries
+        with patch.object(self.module.PackageSearch, "_load", success), \
+             patch.object(self.module, "start_worker") as spawn:
+            self.assertTrue(self.module.prefetch())
+            result = self.module.search("mousepad")
+        spawn.assert_not_called()
+        self.assertEqual(result["state"], "ready")
+        self.assertTrue(result["cached"])
+        self.assertEqual(os.stat("index.json", dir_fd=self.directory).st_mode & 0o777, 0o600)
+
+    def test_installer_prefetch_preserves_even_stale_cache(self):
+        original = self.save(age=7 * 3600)
+        with patch.object(self.module.PackageSearch, "_load") as load:
+            self.assertTrue(self.module.prefetch())
+        load.assert_not_called()
+        self.assertEqual(self.module.read_json(self.directory, "index.json", self.module.MAX_CACHE), original)
+
+    def test_installer_prefetch_retries_once_after_download_failure(self):
+        attempts = []
+        def load(index):
+            attempts.append(1)
+            if len(attempts) == 1:
+                index.error = "offline"
+            else:
+                index.entries = self.entries
+        with patch.object(self.module.PackageSearch, "_load", load):
+            self.assertTrue(self.module.prefetch())
+        self.assertEqual(len(attempts), 2)
+
+    def test_installer_prefetch_failure_is_bounded_and_never_publishes_ready(self):
+        import os
+        with patch.object(self.module.PackageSearch, "_load") as load:
+            self.assertFalse(self.module.prefetch())
+        self.assertEqual(load.call_count, 2)
+        self.assertNotIn("index.json", os.listdir(self.directory))
+        self.assertEqual(self.module.read_json(self.directory, "status.json", 2048)["state"], "error")
+
+    def test_installer_prefetch_does_not_compete_with_active_worker(self):
+        import fcntl
+        import os
+        lock = os.open("index.lock", os.O_RDWR | os.O_CREAT, 0o600, dir_fd=self.directory)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with patch.object(self.module.PackageSearch, "_load") as load:
+                self.assertFalse(self.module.prefetch())
+            load.assert_not_called()
+        finally:
+            os.close(lock)
+
+    def test_installer_prefetch_rejects_root_and_symlink_cache(self):
+        import os
+        with patch.object(self.module.os, "geteuid", return_value=0):
+            with self.assertRaises(ValueError):
+                self.module.prefetch()
+        target = Path(self.temporary.name) / "unrelated"
+        target.write_text("preserve")
+        os.symlink(target, "index.json", dir_fd=self.directory)
+        with self.assertRaises(OSError), patch.object(self.module.PackageSearch, "_load") as load:
+            self.module.prefetch()
+        load.assert_not_called()
+        self.assertEqual(target.read_text(), "preserve")
+
+    def test_installer_prefetch_allows_ubuntu_when_mozilla_is_unavailable(self):
+        import io
+        from contextlib import redirect_stdout
+        def success(index):
+            index.entries = self.entries
+            index.mozilla_error = True
+        with patch.object(self.module.PackageSearch, "_load", success), redirect_stdout(io.StringIO()) as output:
+            self.assertTrue(self.module.prefetch())
+        self.assertIn("WARNING: Mozilla", output.getvalue())
+        self.assertEqual(self.module.search("mousepad")["source_errors"], ["mozilla"])
+
+    def test_installer_prefetch_releases_lock_after_exhausted_retries(self):
+        import fcntl
+        import os
+        with patch.object(self.module.PackageSearch, "_load"):
+            self.assertFalse(self.module.prefetch())
+        lock = os.open("index.lock", os.O_RDWR, dir_fd=self.directory)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        finally:
+            os.close(lock)
+
+    def test_installer_prefetch_reports_cache_write_failure(self):
+        def success(index):
+            index.entries = self.entries
+        write = self.module.write_json
+        def fail_index(directory, name, value, limit):
+            if name == "index.json":
+                raise OSError("fixture disk full")
+            return write(directory, name, value, limit)
+        with patch.object(self.module.PackageSearch, "_load", success), \
+             patch.object(self.module, "write_json", side_effect=fail_index):
+            self.assertFalse(self.module.prefetch())
+        self.assertEqual(self.module.read_json(self.directory, "status.json", 2048)["state"], "error")
+
     def test_one_worker_lock_survives_parent_and_blocks_duplicates(self):
         import os
         held = []
