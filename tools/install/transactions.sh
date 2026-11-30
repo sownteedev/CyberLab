@@ -120,6 +120,9 @@ review_package_transaction() {
     while IFS=$'\t' read -r action package version; do
         [[ $action == install || $action == upgrade ]] || fail "Package removal/replacement/downgrade or unknown transaction detected ($action). No packages were installed."
         [[ $package =~ ^[A-Za-z0-9][A-Za-z0-9+_.:-]*$ && $version =~ ^[A-Za-z0-9][A-Za-z0-9+_.:~^%-]*$ ]] || fail 'Cannot safely parse the package transaction; refusing to apply it.'
+        if [[ $package =~ ^xpra(-(common|client|client-gtk3|codecs))?([:.].*)?$ ]]; then
+            [[ ${version#*:} =~ ^([0-9]+)\. ]] && ((10#${BASH_REMATCH[1]} >= 3 && 10#${BASH_REMATCH[1]} <= 6)) || fail "Xpra candidate $version is not supported (3-6 required). No packages were installed; do not silently upgrade or downgrade this client."
+        fi
         if [[ ${package%%:*} == quickshell || $family == fedora && ${package%.*} == quickshell ]]; then
             [[ ${version#*:} =~ ^([0-9]+)\.([0-9]+)\.([0-9]+) ]] || fail "Cannot verify the native Quickshell candidate version: $version"
             ((10#${BASH_REMATCH[1]} > 0 || 10#${BASH_REMATCH[2]} > 3 ||

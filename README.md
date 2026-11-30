@@ -201,7 +201,7 @@ bash install.sh --check      # Kiểm tra môi trường, không thay đổi b�
 
 Bộ cài hiển thị và yêu cầu xác nhận giao dịch dependency khi cần. Không tự thêm
 repository bên thứ ba, nâng cấp toàn hệ điều hành hay thay Python hệ thống.
-Tùy chọn nguồn Quickshell và kiểm tra Docker có quyền quản trị được giải thích
+Tùy chọn nguồn Quickshell/Xpra và kiểm tra Docker có quyền quản trị được giải thích
 trong [hướng dẫn cài đặt](docs/installation/README.md).
 
 ### Mở ứng dụng

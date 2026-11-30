@@ -109,6 +109,8 @@ và các gói chọn cho từng node vẫn được chuẩn bị theo cấu hìn
 | `--deps-only` | Chuẩn bị dependency hệ thống, không cài dịch vụ/kho CyberLab |
 | `--no-deps` | Cài ứng dụng với dependency đã được chuẩn bị |
 | `--allow-dependency-upgrades` | Chấp thuận trước việc nâng dependency đã xem xét; mặc định hỏi trong terminal, không nâng toàn OS |
+| `--enable-xpra-repo` | Chấp thuận nguồn Xpra chính thức khi nền Ubuntu 24.04/26.04 thiếu client; không thay bản đang cài |
+| `--allow-terminal-only` | Chủ động bỏ yêu cầu Xpra fallback; không đảm bảo cửa sổ ứng dụng GUI trong bài |
 | `--update` | Cập nhật ứng dụng đang cài từ checkout này |
 
 Lệnh cài mặc định qua link cũng hỏi xác nhận nếu cần nâng dependency đã có.
@@ -118,7 +120,11 @@ Không có terminal thì bộ cài không tự đồng ý: sau khi xem `--plan`,
 Trên Kali, giao dịch yêu cầu gỡ/thay thư viện do chuyển ABI vẫn bị chặn;
 đây không phải trường hợp chỉ cần đồng ý nâng phiên bản.
 
-Xpra là fallback tùy khả năng kho gói; thiếu Xpra không chặn toàn bộ Studio.
+Bản cài đầy đủ yêu cầu Xpra fallback đạt kiểm tra trước khi build/cài runtime
+CyberLab. Thiếu client hoặc probe thất bại sẽ dừng, thay vì chỉ cảnh báo rồi
+báo hoàn tất. `--allow-terminal-only` là lựa chọn riêng để cài Studio và thực
+hành terminal mà không chuẩn bị Xpra. Lựa chọn này không tắt native display
+đã dùng được, nhưng không đảm bảo GUI của node trên máy đó.
 Trên Debian/Ubuntu, khi kho có Xpra, bộ cài khai báo thêm GTK3 introspection,
 PyGObject, cầu nối Cairo và Pillow, kể cả khi APT không cài các gói khuyến nghị.
 Bước kiểm tra chạy bằng Python hệ thống dưới tài khoản desktop. Thiếu module
@@ -129,6 +135,42 @@ trả kết quả hợp lệ, không xác nhận Xpra sẵn sàng.
 Nếu đồng thời không có native display dùng được thì GUI trong node không hoạt
 động. Cập nhật bằng giao diện cần `pkexec` và polkit agent của phiên desktop;
 bộ cài không tự lựa chọn hoặc thay agent của người dùng.
+
+### Chuẩn bị Xpra trên Ubuntu thiếu gói
+
+Khi kho đang bật không có client, bộ cài đề nghị nguồn chính thức `xpra.org`
+và hỏi xác nhận riêng. `--yes` không thay cho chấp thuận này. Nguồn chỉ được
+chuẩn bị cho nền `noble`/`resolute`, kiến trúc `amd64`/`arm64`; không lấy gói
+của Ubuntu khác phiên bản, không tự dùng nguồn Ubuntu cho Kali/Debian.
+
+- Ghim bộ `xpra-common`, `xpra-client`, `xpra-client-gtk3`, `xpra-codecs` ở
+  `6.5.6-r0-1`; không cài Xpra server trên host qua nguồn này.
+- Kiểm tra fingerprint khóa, chữ ký Release, checksum chỉ mục và đủ bộ gói
+  đúng phiên bản/kiến trúc trước khi thêm nguồn. APT tiếp tục kiểm tra chữ ký
+  và checksum khi tải/cài gói.
+- Chặn các gói khác từ nguồn này bằng APT preferences, không lấy bản 7 tự động.
+  Không hạ phiên bản Xpra đang cài; giao dịch nâng dependency vẫn cần xác nhận.
+- Giữ nguyên file cấu hình nguồn đã có nếu nội dung khác. Nếu thiết lập nguồn
+  hoặc refresh thất bại, chỉ gỡ file do lần này tạo còn nguyên nội dung; giữ log
+  chẩn đoán dưới `/var/tmp/cyberlab-xpra-source-*`.
+
+Máy đã cài CyberLab nhưng thiếu fallback có thể chuẩn bị dependency riêng,
+không gỡ ứng dụng hoặc thay bài lab:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sownteedev/CyberLab/master/install.sh \
+  | bash -s -- --deps-only --enable-xpra-repo
+```
+
+Lệnh dùng bản trên GitHub, nên chỉ nhận thay đổi sau khi được push. Từ checkout
+đã sửa, dùng `bash install.sh --deps-only --enable-xpra-repo`. Xem cấu hình
+nguồn trước bằng `bash install.sh --plan --enable-xpra-repo` (không ghi APT).
+`cyberlab update` và `install.sh --update` không thêm nguồn hoặc package OS;
+các cờ nguồn/dependency mới bị từ chối trong luồng update.
+
+Sau khi cài, chạy `cyberlab gui-status` trong terminal của phiên desktop rồi
+mở ứng dụng GUI trong một bài thử riêng. Probe dependency không mở màn hình;
+không dùng kết quả import thành công thay cho nghiệm thu GUI thực tế.
 
 ## 3. Vị trí cài đặt
 

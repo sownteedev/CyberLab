@@ -196,7 +196,15 @@ def probe_update_authorization():
         print('WARNING: thiếu pkexec; chưa dùng được cửa sổ cập nhật. Dùng cyberlab update trong terminal hoặc chuẩn bị dependency bằng bộ cài.')
     return available
 
-def preflight(account, backend_only=False, allow_stopped=False):
+def check_gui_prerequisite(account, required=False):
+    available = probe_gui_client(account)
+    if required and not available:
+        raise ValueError('Xpra fallback chưa sẵn sàng. Chưa cài runtime CyberLab. '
+                         'Chuẩn bị dependency bằng bash install.sh --deps-only; '
+                         'chỉ dùng --allow-terminal-only nếu chủ động không cần GUI trong node.')
+    return available
+
+def preflight(account, backend_only=False, allow_stopped=False, require_gui=False):
     if sys.platform != "linux":
         raise ValueError("CyberLab requires Linux")
     if sys.version_info < (3, 12):
@@ -215,7 +223,7 @@ def preflight(account, backend_only=False, allow_stopped=False):
     if Path("/var/run/docker.sock").exists():
         run(PYTHON, "-I", "-c", "import os; assert not os.access('/var/run/docker.sock', os.W_OK), 'Desktop user must not have Docker socket access'", account=account)
     if not backend_only:
-        probe_gui_client(account)
+        check_gui_prerequisite(account, required=require_gui)
         probe_runtime(account)
     print("PASS: Python, systemd, System D-Bus and Docker CLI prerequisites; terminal availability reported separately")
     return docker_readiness(account, allow_stopped)
@@ -587,6 +595,7 @@ def main():
     parser.add_argument("operation", choices=("account", "check", "native-version", "dnf-plan", "stage", "prepare", "prepare-ubuntu", "verify", "update"))
     parser.add_argument("--backend-only", action="store_true")
     parser.add_argument("--allow-stopped-docker", action="store_true")
+    parser.add_argument("--require-gui", action="store_true")
     parser.add_argument("--stage", type=Path)
     parser.add_argument("--wheel", type=Path)
     parser.add_argument("--manifest", type=Path)
@@ -609,7 +618,7 @@ def main():
         print(f"PASS: {executable}: {version}")
         return 0
     if arguments.operation == "check":
-        return 0 if preflight(account, arguments.backend_only, arguments.allow_stopped_docker) else 2
+        return 0 if preflight(account, arguments.backend_only, arguments.allow_stopped_docker, arguments.require_gui) else 2
     if os.geteuid() != 0 or arguments.stage is None:
         parser.error("Administrative operations require root and --stage")
     stage = arguments.stage

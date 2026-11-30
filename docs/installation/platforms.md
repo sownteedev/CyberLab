@@ -106,9 +106,11 @@ chuyển đổi ABI có gỡ thư viện cũ. Lượt sửa này có test mô ph
   kiểm tra xác nhận chưa có terminal được hỗ trợ.
 - **Cập nhật GUI:** cài gói cung cấp `pkexec` khi còn thiếu. Giữ nguyên helper
   đã có, không tự lựa chọn/thay thế authentication agent của desktop.
-- **Xpra:** cài gói native nếu repository có. Nếu thiếu thì báo rõ chưa có
-  fallback GUI nhưng không chặn Studio, terminal và native X11/XWayland.
-  Không có Xpra và native không hoạt động thì không dùng được GUI của node.
+- **Xpra:** cài gói native nếu repository có. Nền Ubuntu 24.04/26.04 thiếu
+  client được đề nghị nguồn chính thức có chữ ký và ghim phiên bản, với chấp
+  thuận riêng. Cài đầy đủ dừng nếu probe fallback thất bại; chỉ tiếp tục khi
+  chủ động dùng `--allow-terminal-only`. Không có Xpra và native không hoạt
+  động thì không dùng được GUI của node.
 - **APT sạch:** cập nhật chỉ mục trước khi tìm công cụ tải/kiểm tra khóa cho
   nguồn tùy chọn; dừng khi refresh lỗi, không cài theo metadata cũ âm thầm.
 

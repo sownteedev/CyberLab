@@ -126,13 +126,25 @@ native_pkexec_present() {
 
 collect_gui_package() {
     local package
-    if package="$(choose_available xpra xpra-client)"; then
+    if [[ ${allow_terminal_only:-no} == yes ]]; then
+        printf '%s\n' 'Đã chọn --allow-terminal-only: không chuẩn bị Xpra; GUI của node chưa được đảm bảo.'
+        return
+    fi
+    if package="$(choose_available xpra xpra-client-gtk3 xpra-client)"; then
         host_packages+=("$package")
         if [[ $family == debian ]]; then
             host_packages+=(python3-gi gir1.2-gtk-3.0 python3-gi-cairo python3-pil)
+            if [[ $package == xpra-client || $package == xpra-client-gtk3 ]]; then
+                [[ $package == xpra-client-gtk3 ]] || host_packages+=(xpra-client-gtk3)
+                host_packages+=(xpra-codecs)
+            fi
         fi
     else
-        printf '%s\n' 'WARNING: kho hiện tại không có Xpra; vẫn cài được CyberLab nhưng GUI không có đường dự phòng Xpra. Native X11/XWayland cần được kiểm tra trong phiên desktop. Không tự thêm repository bên thứ ba.'
+        if [[ ${mode:-install} == plan ]]; then
+            printf '%s\n' 'CHƯA ĐỦ: không có Xpra trong kho đang bật. Cần --enable-xpra-repo trên nền Ubuntu được hỗ trợ, hoặc --allow-terminal-only.'
+        else
+            fail 'Không có Xpra tương thích. Bản cài đầy đủ cần GUI fallback; dùng --enable-xpra-repo hoặc chủ động chọn --allow-terminal-only.'
+        fi
     fi
 }
 
@@ -251,7 +263,8 @@ print_package_plan() {
         'Docker: existing engine, otherwise docker.io / moby-engine / docker by distro.' \
         'Python: >=3.12 with venv; openSUSE selects an available python3XX + pip pair.' \
         'Python libraries: isolated venv via pip, never pip into the system Python.' \
-        'Only enabled repositories are used. No PPA, COPR, OBS or AUR is added automatically.' \
+        'External Quickshell/Xpra sources require separate consent; --yes never approves a repository.' \
+        'Full installation requires Xpra; --allow-terminal-only explicitly skips this prerequisite.' \
         'No whole-system upgrade; --update does not invoke a package manager.'
 }
 
@@ -321,6 +334,7 @@ install_native_packages() {
     forced_packages=()
     check_python_candidate
     select_gui_runtime
+    ensure_xpra_source
     ensure_quickshell_source
     collect_native_packages
     if ((${#missing_packages[@]} == 0)); then

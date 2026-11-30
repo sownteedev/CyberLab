@@ -31,6 +31,7 @@ cả tích hợp dùng private D-Bus và MemoryRuntime, không chỉ unit test t
 | [install/system.sh](install/system.sh) | Điều phối bộ cài, được gọi qua `install.sh` ở gốc repo. |
 | [install/runtime_admin.py](install/runtime_admin.py) | Kiểm tra tài khoản/đường dẫn, build không đặc quyền và xác minh bản cài. |
 | [install/quickshell_source.py](install/quickshell_source.py) | Đọc chỉ mục APT có giới hạn để kiểm tra gói Quickshell đúng nền/kiến trúc trước khi thêm nguồn. |
+| [install/xpra_source.py](install/xpra_source.py) | Xác minh khóa, chữ ký và bộ gói Xpra được ghim; sinh cấu hình APT có phạm vi giới hạn. Được `install/xpra.sh` gọi qua bộ cài. |
 | [install/private_runtime.py](install/private_runtime.py) | Build Quickshell không đặc quyền với Qt riêng; kiểm tra checksum, đường dẫn và QML trước khi cài. Chỉ gọi qua installer có khóa thao tác. |
 | [install/gui-runtime.json](install/gui-runtime.json) | Phiên bản, nguồn HTTPS và SHA-256 của runtime riêng; không tự lấy bản Qt mới nhất. |
 | [install/upgrade_runtime.py](install/upgrade_runtime.py) | Kiểm tra Session/Studio, backup và cập nhật có rollback. |

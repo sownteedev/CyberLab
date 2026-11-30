@@ -10,6 +10,7 @@ source "$ROOT/tools/install/packages.sh"
 source "$ROOT/tools/install/docker.sh"
 source "$ROOT/tools/install/transactions.sh"
 source "$ROOT/tools/install/repositories.sh"
+source "$ROOT/tools/install/xpra.sh"
 
 usage() {
     cat <<'EOF'
@@ -26,15 +27,19 @@ No options: review dependencies, confirm any upgrades, then install CyberLab.
   --offline        Only with --update: administrator already stopped the legacy daemon
   --allow-dependency-upgrades  Preapprove reviewed upgrades (otherwise asked interactively)
   --enable-quickshell-repo     Opt in to the reviewed native PPA/COPR/OBS source for this distro
+  --enable-xpra-repo           Allow the pinned official Xpra source when Ubuntu lacks a client
+  --allow-terminal-only       Explicitly allow installation without a verified Xpra fallback
   --yes            Accept the displayed package plan (upgrades still need the flag above)
   --user NAME      Desktop account (defaults to the sudo caller)
   --help           Show this help
 
-Uses enabled distro repositories only: pacman, apt, dnf or zypper.
+Prefers enabled distro repositories: pacman, apt, dnf or zypper.
 Dependency upgrades require consent; removals and downgrades are always rejected.
 An optional third-party Quickshell source requires --enable-quickshell-repo.
 Missing Quickshell: offer a matching source with explicit consent on interactive installs.
 --yes approves package transactions, never an external repository.
+Full installation requires a working Xpra client; desktop connectivity is checked separately.
+Missing Xpra: offer its official source on Ubuntu 24.04/26.04, with separate consent.
 No AppImage, silent repository additions or whole-OS upgrades.
 Ubuntu 24.04 x86_64 without Quickshell: build a pinned private GUI runtime.
 It needs 5 GiB temporary space and never replaces system Qt.
@@ -48,6 +53,8 @@ dependencies=yes
 allow_dependency_upgrades=no
 assume_yes=no
 enable_quickshell_repo=no
+enable_xpra_repo=no
+allow_terminal_only=no
 desktop_user="${SUDO_USER:-$(id -un)}"
 original_arguments=("$@")
 mode_selected=no
@@ -69,6 +76,8 @@ while (($#)); do
         --allow-dependency-upgrades) allow_dependency_upgrades=yes ;;
         --yes) assume_yes=yes ;;
         --enable-quickshell-repo) enable_quickshell_repo=yes ;;
+        --enable-xpra-repo) enable_xpra_repo=yes ;;
+        --allow-terminal-only) allow_terminal_only=yes ;;
         --offline) offline=yes ;;
         *) fail "Unknown option: $1 (see --help)" ;;
     esac
@@ -80,8 +89,12 @@ if [[ $mode == update || $mode == check || $mode == plan || $mode == prepare-ubu
     dependencies=no
 fi
 [[ $mode != deps-only || $dependencies == yes ]] || fail '--deps-only cannot use --no-deps.'
+[[ $enable_xpra_repo != yes || $allow_terminal_only != yes ]] || fail 'Choose --enable-xpra-repo or --allow-terminal-only, not both.'
+if [[ $mode == update || $mode == prepare-ubuntu ]]; then
+    [[ $allow_terminal_only == no ]] || fail '--allow-terminal-only applies to installation/dependency checks, not app updates.'
+fi
 if [[ $mode == update || $mode == check || $dependencies == no && $mode != plan ]]; then
-    [[ $allow_dependency_upgrades == no && $assume_yes == no && $enable_quickshell_repo == no ]] || fail 'Dependency approval flags require a dependency installation operation or --plan.'
+    [[ $allow_dependency_upgrades == no && $assume_yes == no && $enable_quickshell_repo == no && $enable_xpra_repo == no ]] || fail 'Dependency approval flags require a dependency installation operation or --plan.'
 fi
 
 detect_distribution
@@ -89,7 +102,12 @@ select_gui_runtime
 configure_packages
 if [[ $mode == plan ]]; then
     print_package_plan
-    if [[ $enable_quickshell_repo == yes ]]; then enable_quickshell_repository; exit 0; fi
+    if [[ $enable_quickshell_repo == yes || $enable_xpra_repo == yes ]]; then
+        if [[ $enable_quickshell_repo == yes ]]; then enable_quickshell_repository; fi
+        if [[ $enable_xpra_repo == yes ]]; then enable_xpra_repository; fi
+        exit 0
+    fi
+    ensure_xpra_source
     collect_native_packages
     if ((${#missing_packages[@]})); then guarded_package_install; fi
     exit 0
@@ -140,12 +158,14 @@ fi
 python="$(select_python)" || fail 'Python 3.12+ with venv/ensurepip is required; use a supported release. The installer will not replace system Python.'
 printf 'Desktop account: %s (UID %s); Python: %s\n' "$desktop_user" "$desktop_uid" "$python"
 admin=("$python" -I "$ROOT/tools/install/runtime_admin.py" --user "$desktop_user")
+gui_checks=()
+[[ $allow_terminal_only == yes ]] || gui_checks+=(--require-gui)
 if [[ $mode == update || $mode == prepare-ubuntu ]]; then
     "${admin[@]}" check --backend-only
 elif [[ $mode == install || $mode == deps-only ]]; then
-    "${admin[@]}" check --allow-stopped-docker
+    "${admin[@]}" check --allow-stopped-docker "${gui_checks[@]}"
 else
-    "${admin[@]}" check
+    "${admin[@]}" check "${gui_checks[@]}"
 fi
 if [[ $mode == check || $mode == deps-only ]]; then
     printf '%s\n' 'DONE: prerequisites checked. No CyberLab runtime or catalog was installed/updated.'

@@ -52,6 +52,26 @@ Chúng không thay thế nghiệm thu cập nhật có xác thực quản trị 
 
 ## Giới hạn nghiệm thu
 
+### Luồng Xpra bổ sung (30/11/2026)
+
+- 215 kiểm thử cách ly đạt trong các nhóm `check_xpra_installer` (19),
+  `check_installer_distros` (52), `check_install_parity` (27),
+  `check_private_runtime` (19), `check_desktops` (74),
+  `check_system_update` (19), `check_tool_layout` (5).
+- Kiểm tra trực tiếp khóa, chữ ký Release và chỉ mục từ `xpra.org` đạt cho
+  `noble`/`resolute`, mỗi nền trên `amd64` và `arm64`; bộ client ghim
+  `6.5.6-r0-1` có đủ bốn package. Chỉ tải vào thư mục tạm, không thêm nguồn
+  vào APT của máy phát triển.
+- Đã tải và kiểm tra checksum các gói common/client/GTK3 của `resolute/amd64`,
+  xác nhận các điểm tích hợp `make_client`, `cook_metadata`,
+  `_process_startup_complete` còn tồn tại. Đây là kiểm tra tĩnh, chưa chạy
+  client Python 3.14 trong môi trường Ubuntu.
+- Chưa nghiệm thu giao dịch APT và mở ứng dụng GUI của lab trên VM Ubuntu
+  24.04/26.04 sạch. Cần thử cả phiên desktop, Xpra fallback, bàn phím/chuột,
+  máy đã cài thiếu dependency và trường hợp từ chối nguồn/mất mạng.
+
+### Phạm vi chung
+
 - Máy Arch hiện tại không chứng minh bộ cài chạy được trên Kali, Fedora,
   Debian hoặc Ubuntu khác phiên bản.
 - Chưa tự chạy Docker thật trên VM mới trong lượt rà soát này vì không được

@@ -377,9 +377,10 @@ enable_quickshell_repository
                 else:
                     self.assertIn('cyberlab update', output.getvalue())
 
-    def test_missing_optional_xpra_does_not_block_native_install(self):
+    def test_explicit_terminal_only_skips_xpra(self):
         result = self.shell('''
 family=debian
+allow_terminal_only=yes
 configure_packages
 package_installed() { return 1; }
 package_available() { return 1; }
@@ -387,7 +388,7 @@ collect_gui_package
 printf '\\nPACKAGES:%s\\n' "${host_packages[*]}"
 ''')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('WARNING', result.stdout)
+        self.assertIn('--allow-terminal-only', result.stdout)
         self.assertNotIn('xpra', result.stdout.split('PACKAGES:')[1])
 
     def test_native_xpra_package_is_used_when_available(self):
