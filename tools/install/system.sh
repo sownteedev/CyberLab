@@ -222,7 +222,8 @@ else
     systemctl enable --now cyberlabd.service
     "${admin[@]}" verify --stage "$stage" --wheel "$wheel"
     service_started=no
-    printf '%s\n' 'DONE: CyberLab installed with a verified GUI runtime and Ubuntu/BusyBox Lab environments. No sample Labs were added.'
+    printf '%s\n' 'DONE: CyberLab installed with a verified Studio runtime and Ubuntu/BusyBox Lab environments. No sample Labs were added.'
+    printf '%s\n' 'CHƯA XÁC MINH: cửa sổ GUI trong node. Xem kết quả kiểm tra Xpra phía trên và chạy cyberlab gui-status trong phiên desktop; Studio mở được chưa đảm bảo GUI của node hoạt động.'
 fi
 printf '%s\n' 'As the desktop user: cyberlab info; cyberlab-studio' \
     'Save editor work and reopen Studio yourself; no existing windows were closed.'

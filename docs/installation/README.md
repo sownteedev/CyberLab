@@ -119,6 +119,13 @@ Trên Kali, giao dịch yêu cầu gỡ/thay thư viện do chuyển ABI vẫn b
 đây không phải trường hợp chỉ cần đồng ý nâng phiên bản.
 
 Xpra là fallback tùy khả năng kho gói; thiếu Xpra không chặn toàn bộ Studio.
+Trên Debian/Ubuntu, khi kho có Xpra, bộ cài khai báo thêm GTK3 introspection,
+PyGObject, cầu nối Cairo và Pillow, kể cả khi APT không cài các gói khuyến nghị.
+Bước kiểm tra chạy bằng Python hệ thống dưới tài khoản desktop. Thiếu module
+hoặc thư viện không tương thích được ghi thành cảnh báo kèm nguyên nhân, thay
+vì để ngoại lệ Python thoát ra và kích hoạt hộp thoại báo crash của Ubuntu.
+Kết quả kiểm tra âm tính có `ready: false`; mã thoát 0 chỉ xác nhận probe đã
+trả kết quả hợp lệ, không xác nhận Xpra sẵn sàng.
 Nếu đồng thời không có native display dùng được thì GUI trong node không hoạt
 động. Cập nhật bằng giao diện cần `pkexec` và polkit agent của phiên desktop;
 bộ cài không tự lựa chọn hoặc thay agent của người dùng.

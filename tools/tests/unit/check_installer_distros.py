@@ -414,6 +414,8 @@ printf '%s\\n' "${host_packages[@]}"
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('python3-gi-cairo', result.stdout.splitlines())
         self.assertIn('python3-pil', result.stdout.splitlines())
+        self.assertIn('python3-gi', result.stdout.splitlines())
+        self.assertIn('gir1.2-gtk-3.0', result.stdout.splitlines())
 
     def test_repository_prerequisites_refresh_metadata_first(self):
         result = self.shell('''

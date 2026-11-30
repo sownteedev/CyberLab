@@ -37,6 +37,16 @@ def display_probe():
     library.XCloseDisplay(display)
     return True
 
+def probe_report(option):
+    try:
+        return probe() if option == '--probe' else {'ready': display_probe()}
+    except ImportError as error:
+        return {'ready': False, 'code': 'missing-dependency',
+                'error': f'{type(error).__name__}: {error}'}
+    except (OSError, RuntimeError, ValueError) as error:
+        return {'ready': False, 'code': 'incompatible-client' if option == '--probe' else 'display-unavailable',
+                'error': f'{type(error).__name__}: {error}'}
+
 
 def compatible_hello(capabilities):
     result = dict(capabilities)
@@ -115,9 +125,7 @@ def run(arguments):
 
 
 if __name__ == '__main__':
-    if sys.argv[1:] == ['--probe']:
-        print(json.dumps(probe()))
-    elif sys.argv[1:] == ['--display-probe']:
-        print(json.dumps({'ready': display_probe()}))
+    if sys.argv[1:] in (['--probe'], ['--display-probe']):
+        print(json.dumps(probe_report(sys.argv[1])))
     else:
         sys.exit(run(sys.argv[1:]))

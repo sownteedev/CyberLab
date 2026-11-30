@@ -12,6 +12,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 from contextlib import nullcontext
+from contextlib import redirect_stdout
+import io
 import stat
 import subprocess
 from unittest.mock import Mock
@@ -256,6 +258,80 @@ class ExistingInstallChecks(unittest.TestCase):
 
 
 class XpraPrerequisiteChecks(unittest.TestCase):
+    def run_probe(self, setup='', option='--probe'):
+        entry = Path(__file__).resolve().parents[3] / 'cli/cyberlab_cli/xpra_client.py'
+        script = f'''
+import runpy, sys
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+sys.modules.update({{
+    'xpra': SimpleNamespace(__version__='6.4.4'),
+    'xpra.net.rencodeplus': SimpleNamespace(rencodeplus=SimpleNamespace(dumps=lambda value: b'')),
+    'gi': SimpleNamespace(require_version=Mock(), require_foreign=Mock()),
+    'gi.repository': SimpleNamespace(Gtk=SimpleNamespace(get_major_version=lambda: 3)),
+    'PIL': SimpleNamespace(Image=SimpleNamespace(new=lambda *args: SimpleNamespace(close=lambda: None))),
+}})
+{setup}
+sys.excepthook = lambda *args: print('UNHANDLED_PROBE_ERROR', file=sys.stderr)
+sys.argv = [{str(entry)!r}, {option!r}]
+runpy.run_path(sys.argv[0], run_name='__main__')
+'''
+        return subprocess.run([sys.executable, '-I', '-S', '-c', script],
+                              capture_output=True, text=True, timeout=10)
+
+    def test_missing_xpra_is_a_negative_capability_not_a_python_crash(self):
+        result = self.run_probe("sys.modules['xpra'] = None")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        self.assertFalse(report['ready'])
+        self.assertEqual(report['code'], 'missing-dependency')
+        self.assertIn('xpra', report['error'])
+        self.assertEqual(result.stderr, '')
+
+    def test_incompatible_dependencies_are_reported_without_crashing(self):
+        cases = (
+            ("sys.modules['gi'].require_foreign.side_effect = ImportError('cairo bridge missing')", 'missing-dependency'),
+            ("sys.modules['gi'].require_version.side_effect = ValueError('Namespace Gtk not available')", 'incompatible-client'),
+            ("sys.modules['xpra'].__version__ = '7.0'", 'incompatible-client'),
+            ("sys.modules['PIL'] = None", 'missing-dependency'),
+        )
+        for setup, code in cases:
+            with self.subTest(setup=setup):
+                result = self.run_probe(setup)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                report = json.loads(result.stdout)
+                self.assertFalse(report['ready'])
+                self.assertEqual(report['code'], code)
+                self.assertTrue(report['error'])
+                self.assertEqual(result.stderr, '')
+
+    def test_working_client_remains_ready(self):
+        result = self.run_probe()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout), {'version': '6.4.4', 'ready': True})
+
+    def test_missing_display_library_is_a_negative_capability(self):
+        result = self.run_probe("import os, ctypes\nos.environ['DISPLAY'] = ':42'\nctypes.CDLL = Mock(side_effect=OSError('libX11.so.6 missing'))",
+                                '--display-probe')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(json.loads(result.stdout)['ready'])
+        self.assertIn('libX11', json.loads(result.stdout)['error'])
+        self.assertEqual(result.stderr, '')
+
+    def test_installer_reports_probe_diagnostic(self):
+        output = io.StringIO()
+        report = {'ready': False, 'code': 'missing-dependency', 'error': "ModuleNotFoundError: No module named 'xpra'"}
+        with patch.object(admin, 'run', return_value=SimpleNamespace(returncode=0, stdout=json.dumps(report))), redirect_stdout(output):
+            self.assertFalse(admin.probe_gui_client(SimpleNamespace(pw_uid=1000)))
+        self.assertIn(report['error'], output.getvalue())
+        self.assertIn('cyberlab gui-status', output.getvalue())
+
+    def test_installer_reports_probe_timeout_without_aborting_install(self):
+        output = io.StringIO()
+        with patch.object(admin, 'run', side_effect=subprocess.TimeoutExpired('probe', 15)), redirect_stdout(output):
+            self.assertFalse(admin.probe_gui_client(SimpleNamespace(pw_uid=1000)))
+        self.assertIn('WARNING', output.getvalue())
+
     def test_missing_cairo_bridge_is_not_reported_ready(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "cli"))
         from cyberlab_cli.xpra_client import probe

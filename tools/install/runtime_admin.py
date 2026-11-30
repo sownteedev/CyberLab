@@ -161,18 +161,28 @@ def probe_terminals(account):
 
 
 def probe_gui_client(account):
-    print('NOTICE: native X11 requires a verified local Xorg session and the reviewed daemon service policy')
-    result = run('/usr/bin/python3', '-I', ROOT / 'cli/cyberlab_cli/xpra_client.py', '--probe',
-                 account=account, timeout=15, check=False)
+    print('NOTICE: native X11/XWayland requires a verified local desktop session and the reviewed daemon service policy')
+    diagnostic = ''
     try:
+        result = run('/usr/bin/python3', '-I', ROOT / 'cli/cyberlab_cli/xpra_client.py', '--probe',
+                     account=account, timeout=15, check=False)
         report = json.loads(result.stdout) if result.returncode == 0 else {}
-    except ValueError:
+        if result.returncode:
+            diagnostic = f'Xpra probe exited with status {result.returncode}'
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         report = {}
+        diagnostic = f'{type(error).__name__}: {error}'
     available = isinstance(report, dict) and report.get('ready') is True
     if available:
         print('PASS: native Xpra/GTK client packages for the desktop user')
     else:
         print('WARNING: native Xpra/GTK client is missing or incompatible; terminal/headless practice remains available')
+        if isinstance(report, dict) and isinstance(report.get('error'), str):
+            diagnostic = report['error']
+        if diagnostic:
+            print('DETAIL: ' + ''.join(character if character.isprintable() else ' ' for character in diagnostic)[:512])
+        print('WARNING: GUI của node cần native X11/XWayland đã xác minh hoặc Xpra hoạt động. '
+              'Nếu kho gói không cung cấp Xpra, bộ cài không tự thêm nguồn ngoài hoặc cài bằng pip vào Python hệ thống.')
     print('UNVERIFIED: installer does not open or inherit the desktop display. '
           'Run cyberlab gui-status from the user desktop to check X11/XWayland connectivity.')
     return available
